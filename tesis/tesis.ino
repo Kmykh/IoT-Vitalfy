@@ -151,6 +151,7 @@ void setup() {
   tempIniciar(PIN_DS18B20);
   tempActualizar(millis());
   bateriaIniciar(PIN_BATERIA);  // antes del ECG: su tarea también lee la batería
+  if (PIN_BATERIA >= 0) Serial.printf("Bateria: divisor en GPIO%d, ADC %s\n", PIN_BATERIA, bateriaCalibracionAdc());
   ecgIniciar(PIN_ECG_SALIDA, PIN_ECG_LO_MAS, PIN_ECG_LO_MENOS);
   redIniciar();  // empieza a conectarse mientras se muestra el chequeo de arranque
 
@@ -270,7 +271,16 @@ void atenderBateria() {
   if (bateria.estado() == antes) return;
   switch (bateria.estado()) {
     case EstadoBateria::SinMedicion:
-      Serial.println("Bateria: sin medicion (falta el divisor en VP o esta suelto)");
+      break;
+    case EstadoBateria::SinDivisor:
+      Serial.printf("Bateria: sin divisor: VP lee %d mV. Suelde 100 kOhm del + de la bateria (despues del "
+                    "interruptor) a VP y 100 kOhm de VP a GND\n", bateria.mvPin());
+      break;
+    case EstadoBateria::RevisarDivisor:
+      Serial.printf("Bateria: revise el divisor: VP lee %d mV = %.2f V con BATERIA_DIVISOR %.2f, fuera de 2,5-4,6 V. "
+                    "Con otras resistencias ajuste BATERIA_DIVISOR = (R1+R2)/R2; si da ~5 V, el divisor esta en los "
+                    "5 V del USB y no en la bateria\n",
+                    bateria.mvPin(), bateria.voltiosLeidos(), (double)BATERIA_DIVISOR);
       break;
     case EstadoBateria::Critica:
       Serial.printf("Bateria critica: %d%% (%.2f V): cargue el wearable\n", bateria.porcentaje(), bateria.voltios());
@@ -817,11 +827,11 @@ void atenderSerial(uint32_t ahora) {
                     : respiracion.estado() == EstadoRespiracion::SinSenal   ? " sin senal"
                                                                             : " midiendo";
   snprintf(fr, sizeof fr, "FR %d [MPU %d%s, ECG %d, PPG %d]", frFusionada, respiracion.fr(), mpu, frEcg.fr(), frPpg.fr());
-  char bat[40];
+  char bat[64];
   if (bateria.porcentaje() >= 0)
     snprintf(bat, sizeof bat, "Bateria %d%% %.2f V (pin %d mV)", bateria.porcentaje(), bateria.voltios(), bateriaMvPin());
   else
-    snprintf(bat, sizeof bat, "Bateria -- (pin %d mV)", bateriaMvPin());
+    snprintf(bat, sizeof bat, "Bateria -- (pin %d mV%s)", bateriaMvPin(), bateria.estado() == EstadoBateria::SinDivisor ? ", sin divisor" : bateria.estado() == EstadoBateria::RevisarDivisor ? ", revise divisor" : "");
   const char* vinculo = red.vinculo == EstadoVinculo::Vinculado     ? (red.tomaActiva ? "vinculado" : "vinculado, sin toma")
                         : red.vinculo == EstadoVinculo::EsperandoQr ? "esperando QR"
                         : red.vinculo == EstadoVinculo::Emparejando ? "emparejando"

@@ -39,17 +39,30 @@ int MedidorBateria::porcentajeDe(float v) {
   return 100;
 }
 
+int MedidorBateria::mvDesdeCrudo11db(int crudo, int vrefMv) {
+  if (crudo < 0) return -1;
+  const uint32_t coefA = (uint32_t)vrefMv * 196602u / 4096u;  // escalado por 65536 (esp_adc_cal, ADC1, 11 dB)
+  return (int)((coefA * (uint32_t)crudo + 32768u) / 65536u) + 142;
+}
+
 bool MedidorBateria::agregarMvPin(int mvPin) {
   const int porcentajeAntes = porcentaje_;
   const EstadoBateria estadoAntes = estado_;
   const float v = mvPin / 1000.0f * p_.divisor * p_.correccion;
+  if (mvPin >= 0) {
+    mvPin_ = mvPin;
+    leidos_ = v;
+  }
 
   if (mvPin < 0 || v < kMinimoValido || v > kMaximoValido) {
-    // Tres lecturas fuera de rango seguidas: el divisor no está (o se soltó). Una sola es ruido.
-    if (invalidas_ < 3 && ++invalidas_ == 3) {
+    // Tres lecturas fuera de rango seguidas: el divisor no está, se soltó o no es el configurado. Una sola
+    // es ruido.
+    if (mvPin >= 0 && invalidas_ < 3 && ++invalidas_ == 3) {
       reiniciar();
       invalidas_ = 3;
     }
+    if (invalidas_ >= 3 && mvPin >= 0)
+      estado_ = mvPin < kPinSinDivisorMv ? EstadoBateria::SinDivisor : EstadoBateria::RevisarDivisor;
     return porcentaje_ != porcentajeAntes || estado_ != estadoAntes;
   }
   invalidas_ = 0;

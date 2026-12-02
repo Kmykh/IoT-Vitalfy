@@ -61,4 +61,7 @@ bool ecgModuloPresente();
 // La lee la tarea del ECG una vez por segundo (promedio de 8 muestras), para no cruzarse con ella en el ADC1.
 void bateriaIniciar(int8_t pin);  // antes de ecgIniciar; -1 = sin divisor
 int bateriaMvPin();               // mV en el pin; -1 = todavía sin lectura
+// Cómo se convierte la lectura del ADC a mV: con la calibración de fábrica del chip (eFuse) o, si no la trae,
+// con la recta por defecto de ESP-IDF (Vref 1100 mV; conviene calibrar BATERIA_CORRECCION).
+const char* bateriaCalibracionAdc();
 uint32_t bateriaLecturas();       // cambia con cada lectura nueva

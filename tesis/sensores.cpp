@@ -5,10 +5,14 @@
 #include <MAX30105.h>
 #include <OneWire.h>
 #include <driver/gpio.h>
+#if CONFIG_IDF_TARGET_ESP32
+#include <esp_adc/adc_cali_scheme.h>
+#endif
 
 #include <atomic>
 #include <initializer_list>
 
+#include "bateria.h"
 #include "filtros.h"
 
 namespace {
@@ -155,6 +159,10 @@ std::atomic<bool> moduloEcg{false};
 // Batería (bateria.h): la lee esta misma tarea, una vez por segundo. Si la leyera el loop, la tarea del ECG
 // podía interrumpirlo con el ADC1 tomado y su lectura fallaba (una muestra en 0: un pico falso en el trazo).
 int8_t pinBateria = -1;
+// Sin calibración de fábrica (eFuse), analogReadMilliVolts del core 3.x devuelve 0 siempre: se usa la
+// lectura cruda con la recta por defecto (MedidorBateria::mvDesdeCrudo11db)
+bool bateriaSinCalibracion = false;
+const char* calibracionAdc = "sin leer";
 std::atomic<int> mvBateria{-1};
 std::atomic<uint32_t> lecturasBateria{0};
 
@@ -193,8 +201,13 @@ void tareaEcg(void*) {
       anterior = presente;
       if (pinBateria >= 0) {  // ~8 × 20 µs: el ECG apenas se corre en este ciclo
         uint32_t suma = 0;
-        for (int k = 0; k < 8; k++) suma += analogReadMilliVolts(pinBateria);
-        mvBateria = (int)(suma / 8);
+        if (bateriaSinCalibracion) {
+          for (int k = 0; k < 8; k++) suma += analogRead(pinBateria);
+          mvBateria = MedidorBateria::mvDesdeCrudo11db((int)(suma / 8));
+        } else {
+          for (int k = 0; k < 8; k++) suma += analogReadMilliVolts(pinBateria);
+          mvBateria = (int)(suma / 8);
+        }
         lecturasBateria++;
       }
     }
@@ -413,6 +426,7 @@ void ecgIniciar(uint8_t pinSalida, uint8_t pinLoMas, uint8_t pinLoMenos) {
   pinMode(pinLoMenos, tienePull(pinLoMenos) ? INPUT_PULLUP : INPUT);
   pinMode(pinSalida, INPUT);
   analogReadResolution(12);
+  analogRead(pinSalida);  // configura el canal (el core 3.x no acepta la atenuación de un pin sin configurar)
   analogSetPinAttenuation(pinSalida, ADC_11db);  // 0–3,1 V: la salida del AD8232 reposa en ~1,65 V
   // Núcleo 1 con más prioridad que el loop: interrumpe unos µs cada 4 ms, aun mientras se dibuja
   xTaskCreatePinnedToCore(tareaEcg, "ecg", 3072, nullptr, 5, nullptr, 1);
@@ -423,9 +437,22 @@ bool ecgModuloPresente() { return moduloEcg; }
 void bateriaIniciar(int8_t pin) {
   if (pin < 0) return;
   pinMode(pin, INPUT);
+  analogRead(pin);  // configura el canal antes de fijarle la atenuación
   analogSetPinAttenuation(pin, ADC_11db);  // hasta ~3,1 V: la batería llena da 2,1 V en el pin
+#if CONFIG_IDF_TARGET_ESP32
+  adc_cali_line_fitting_efuse_val_t cal;
+  if (adc_cali_scheme_line_fitting_check_efuse(&cal) != ESP_OK) cal = ADC_CALI_LINE_FITTING_EFUSE_VAL_DEFAULT_VREF;
+  bateriaSinCalibracion = cal == ADC_CALI_LINE_FITTING_EFUSE_VAL_DEFAULT_VREF;
+  calibracionAdc = cal == ADC_CALI_LINE_FITTING_EFUSE_VAL_EFUSE_TP     ? "de fabrica (dos puntos)"
+                   : cal == ADC_CALI_LINE_FITTING_EFUSE_VAL_EFUSE_VREF ? "de fabrica (Vref)"
+                                                                       : "sin calibracion de fabrica: Vref 1100 mV por defecto";
+#else
+  calibracionAdc = "de fabrica";
+#endif
   pinBateria = pin;
 }
+
+const char* bateriaCalibracionAdc() { return calibracionAdc; }
 
 int bateriaMvPin() { return mvBateria; }
 
