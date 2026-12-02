@@ -241,6 +241,21 @@ int main() {
   dibujarPrincipal(principal, v);
   guardar(principal, "01d_conecte_paciente_iniciando");
 
+  // Firmware 2.7: en sesión pero suelto del paciente (sin dedo, electrodos ni sonda en la piel 2 s): ningún
+  // número, qué colocar y el aviso que parpadea. Con la FC y la temperatura de antes, para ver que no salen.
+  v = base();
+  v.sesionActiva = true;
+  v.sinContacto = true;
+  v.cama = "MED-B-01";
+  v.iniciales = "R.M.";
+  v.ppg = EstadoPpg::SinDedo;
+  v.fc = 72;
+  v.temp = 36.4f;
+  v.estadoTemp = EstadoTemperatura::SinContacto;
+  v.ms = 400;
+  dibujarPrincipal(principal, v);
+  guardar(principal, "01e_sin_contacto");
+
   v = base();
   v.temp = 36.4f;
   v.red = "Hotspot del celular";  // SSID largo: se recorta detrás del código
