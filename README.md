@@ -23,15 +23,15 @@ MPU6050  (caídas,  ─┘                            en la laptop)             
 | Frecuencia | Una lectura por segundo (desde el 2026-11-21, para ver los signos en vivo en la app), y otra al instante si se detecta una caída. Sin red, el búfer guarda una cada 10 s (y todas las caídas): sus 360 lecturas cubren 1 h |
 | Formato | JSON de `Backend/docs/contrato-telemetria.md` |
 | Estado del wearable | `device/VTLY-001/estado` = `online` / `offline` (retenido; `offline` lo publica el broker si el ESP32 desaparece) |
-| Comandos del backend | `device/VTLY-001/comandos`: QR para vincular, `emparejando`, `vinculado` (cama e iniciales), `desvinculado` (ver *Vinculación por QR*) |
-| Solicitudes | `device/VTLY-001/solicitudes`: el wearable pide un QR nuevo con `{"accion":"solicitar-qr"}` |
+| Comandos del backend | `device/VTLY-001/comandos`: QR para vincular, `emparejando`, `vinculado` (cama, iniciales y `toma`), `desvinculado` (ver *Vinculación por QR*) |
+| Solicitudes | `device/VTLY-001/solicitudes`: el wearable pide un QR nuevo con `{"accion":"solicitar-qr"}`; con BOOT, `{"accion":"solicitar-qr","motivo":"boton"}` |
 
 ```json
 {"dispositivo":"VTLY-001","ts":"2026-09-30T14:05:10.250Z","seq":18234,"fc":82,"fr":16,"spo2":97,"temp":36.8,"caida":false,"bateria":87}
 ```
 
 - `ts` es el instante de la medición en UTC (NTP), con milisegundos. Una lectura tomada antes de tener hora recibe su hora real al sincronizar.
-- Lo que el sensor no midió se omite: sin dedo no van `fc` ni `spo2` (salvo que la FC venga del ECG), sin sonda no va `temp`, y sin el paciente quieto no va `fr`. Sin paciente conectado no se envía nada, y tampoco si el wearable no está vinculado a un paciente.
+- Lo que el sensor no midió se omite: sin dedo no van `fc` ni `spo2` (salvo que la FC venga del ECG), sin sonda no va `temp`, y sin el paciente quieto no va `fr`. Sin paciente conectado no se envía nada, y tampoco si el wearable no está vinculado a un paciente o si la enfermera todavía no inició la toma.
 - La **FR** sale del MPU6050: el wearable va sujeto sobre el tórax o el abdomen y la respiración lo inclina unos grados (ver *Algoritmos*).
 - `bateria` (0–100 %) va solo con el divisor de la batería conectado (ver *Batería*); sin él se omite.
 - Este hardware no mide `pas` ni `pad`. El backend calcula NEWS2 y MEWS con FC, FR, SpO2 y temperatura y marca el puntaje como parcial; la enfermera completa presión, conciencia y oxígeno con `POST /api/v1/pacientes/{id}/observaciones` (`Backend/docs/motor-clinico.md`).
@@ -193,6 +193,7 @@ Cada OLED tiene su función: la principal muestra el chequeo y los signos, y la 
 | Sin servidor todavía | El logo y "Buscando Wi-Fi" o "Conectando al sistema", con una línea que se mueve (`00b1`, `00b2`) | El estado del equipo | Apagado |
 | Sin vincular | **El QR se arma** (el cuadro crece y los módulos aparecen en diagonal) y a la derecha entran el código del sensor, "Escanee con la app" y cuánto le queda en grande, con una línea que se acorta en los 10 min (`16_anim_qr_*`, `00a`); "Pidiendo el QR" (`00b3`), "QR vencido" (`00c`) o "Emparejando" mientras registra al paciente (`00d`) | El estado del equipo | Encendido si el equipo está bien |
 | Al vincular / desvincular | 5 s de "✔ Vinculado" con la cama y las iniciales (`00e`), o de "Liberado: sensor desvinculado" antes del QR nuevo (`00f`); los mensajes entran deslizándose | El estado del equipo | Encendido si el equipo está bien |
+| Esperando que inicien la toma (firmware 2.6) | "✔ Conectado" con la cama y las iniciales; abajo alterna si ya hay contacto (`Dedo OK  ECG --`) con qué hacer (`Coloque el sensor` o `Inicie en la app`) (`00e2`, `00e3`). Al iniciarla, 5 s de "Midiendo: toma iniciada" (`00e4`) | El estado del equipo | Encendido si el equipo está bien |
 | Espera del paciente | "Conecte al paciente" con ✓, ○ o ✗ por sensor (`01c`, `01d`) | ECG; sin electrodos, "Conecte los electrodos" (`11`) | Encendido si el equipo está bien |
 | Monitoreo | Signos: FC, SpO2, temperatura, FR y alerta de caída (`02` a `09c`); batería baja, crítica y sin divisor (`09d` a `09f`) | ECG en barrido con la FC del ECG (`10`); con mala señal, "Señal con ruido" (`11b`) | Encendido si el equipo está bien |
 
@@ -273,13 +274,16 @@ El wearable se asigna a un paciente escaneando el QR de su OLED con la app de en
 |---|---|---|
 | `mostrar-qr` (retenido) | El QR (`VTF1:VTLY-001:K7P3QX9M`) y cuánto le queda | No envía y descarta lo guardado |
 | `emparejando` | "Emparejando" con cuánto le queda a la app (`expira`). Si vence sin `vinculado`, pide un QR nuevo solo (sin hora o sin `expira`, a los 6 min); BOOT también lo pide | No envía |
-| `vinculado` (retenido) | 5 s de "✓ Vinculado" (si venía del QR o del emparejamiento) y después el flujo normal, con la cama y las iniciales | Envía una lectura por segundo y al instante si hay una caída |
+| `vinculado` con `"toma":false` (retenido) | 5 s de "✓ Vinculado" y después "Conectado": espera a que la enfermera confirme en la app que el wearable está colocado. Muestra si ya hay dedo y electrodos | **No envía ni guarda** y descarta lo guardado: lo que mide mientras se coloca no es del paciente |
+| `vinculado` con `"toma":true` (retenido) | 5 s de "Midiendo: toma iniciada" (si venía de esperar) y después el flujo normal, con la cama y las iniciales | Envía una lectura por segundo y al instante si hay una caída |
 | `desvinculado` (retenido) | 5 s de "Desvinculado" y pide el QR nuevo (llega enseguida) | No envía y descarta lo guardado (era del paciente anterior) |
 | `repetir-medicion` | Aviso de 15 s en la fila inferior | Sin cambio |
 
 - Al conectarse, se suscribe a sus comandos antes de publicar `online`: el comando retenido le dice enseguida si sigue vinculado. Hasta recibirlo no vacía el búfer.
 - Recién encendido y sin broker, mide y guarda como siempre; si al conectarse resulta que no estaba vinculado, descarta esas lecturas.
-- Pide un QR nuevo (`{"accion":"solicitar-qr"}` en `device/VTLY-001/solicitudes`) si al conectarse no llega ningún comando en 5 s, si el QR venció o si se pulsa **BOOT** en la pantalla del QR (como máximo uno cada 10 s). El backend, además, renueva solo los QR vencidos.
+- Pide un QR nuevo (`{"accion":"solicitar-qr"}` en `device/VTLY-001/solicitudes`) si al conectarse no llega ningún comando en 5 s, si el QR venció o si se pulsa **BOOT** en la pantalla del QR o de "Emparejando" (como máximo uno cada 10 s). El backend, además, renueva solo los QR vencidos.
+- **BOOT en "Emparejando" cancela el emparejamiento (firmware 2.6).** Con el botón la solicitud lleva `"motivo":"boton"`: el backend da por abandonado el escaneo en curso (la app se cerró o la enfermera volvió atrás) y publica un QR nuevo al instante. Sin el motivo (el wearable solo, al reconectarse), el backend vuelve a mandar "emparejando" para no romper una vinculación que sigue en curso.
+- **`toma`:** sin el campo (un backend anterior), el wearable envía como antes apenas queda vinculado. Un firmware anterior a 2.6 ignora `"toma":false` y envía igual: el backend descarta esas lecturas hasta que la enfermera inicia la toma.
 - **El QR:** generador de Nayuki (`qrcodegen.c`, MIT), la versión más chica en la que entra el texto (la 2, de 25x25, con el código `VTLY-001`; hasta la 3 con códigos de 32 caracteres), corrección M o mayor, oscuro sobre un cuadro claro de 64x64 y a 2 px por módulo. Va a 4 px del borde de arriba: en las OLED bicolor, la franja sin píxeles entre la zona amarilla y la azul (filas 15 y 16) cortaba sus patrones de posición y no se leía; así solo engrosa una fila oscura. Se comprobó leyendo la imagen de `vista_previa` con un lector de QR (zxing), con y sin la franja simulada.
 - La librería `QRCode` de ricmoo no se usa: su `qrcode.h` choca con el del core ESP32 3.x. El core también trae un `qrcodegen` dentro de `libespressif__qrcode.a`, pero como el firmware no llama a `esp_qrcode_*`, el enlazador usa el del sketch.
 
