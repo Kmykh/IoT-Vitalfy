@@ -1114,6 +1114,21 @@ void dibujarVinculacion(Adafruit_GFX& g, const VistaVinculacion& v) {
       mensajeEntrante(g, IconoMensaje::Vinculado, "Vinculado", linea, v.ms, v.msPantalla);
       pieSimple(g, "Coloque los sensores");
       return;
+    case PantallaVinculo::EsperandoToma:
+      // Conectado al paciente pero sin tomar datos: alterna si ya hay contacto (para que la enfermera sepa si
+      // está bien puesto) con qué hacer después.
+      snprintf(linea, sizeof linea, "%s  %s", v.cama, v.iniciales);
+      mensajeEntrante(g, IconoMensaje::Vinculado, "Conectado", linea, v.ms, v.msPantalla);
+      if ((v.ms / 2500) % 2 == 0)
+        snprintf(linea, sizeof linea, "Dedo %s  ECG %s", v.dedo ? "OK" : "--", v.electrodos ? "OK" : "--");
+      else
+        snprintf(linea, sizeof linea, "%s", v.dedo || v.electrodos ? "Inicie en la app" : "Coloque el sensor");
+      pieSimple(g, linea);
+      return;
+    case PantallaVinculo::TomaIniciada:
+      mensajeEntrante(g, IconoMensaje::Vinculado, "Midiendo", "Toma iniciada", v.ms, v.msPantalla);
+      pieSimple(g, "Enviando signos");
+      return;
     case PantallaVinculo::Desvinculado:
       mensajeEntrante(g, IconoMensaje::Liberado, "Liberado", "Sensor desvinculado", v.ms, v.msPantalla);
       pieSimple(g, "Retire los sensores");

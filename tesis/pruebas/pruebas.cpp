@@ -833,6 +833,47 @@ static void pruebasVinculacion() {
   VERIFICAR(strcmp(v.aviso(), "Repita: presion") == 0 && v.avisoMs() == 210000 && v.estado() == EstadoVinculo::EsperandoQr,
             "repetir-medicion: %s", v.aviso());
 
+  // Firmware 2.6: vinculado por QR llega con "toma":false. El wearable muestra la cama, pero ni guarda ni
+  // publica hasta que la enfermera confirma en la app que está colocado ("toma":true).
+  VERIFICAR(comando("{\"accion\":\"vinculado\",\"cama\":\"MED-B-01\",\"iniciales\":\"R.M.\",\"toma\":false}", &c) &&
+                c.accion == AccionComando::Vinculado && !c.toma && strcmp(c.cama, "MED-B-01") == 0,
+            "vinculado sin toma");
+  VERIFICAR(comando("{\"accion\":\"vinculado\",\"toma\" : true,\"cama\":\"X\"}", &c) && c.toma, "vinculado con toma");
+  VERIFICAR(comando("{\"accion\":\"vinculado\",\"cama\":\"X\"}", &c) && c.toma, "vinculado de un backend anterior: con toma");
+  VERIFICAR(comando("{\"accion\":\"vinculado\",\"toma\":\"no\"}", &c) && c.toma, "toma que no es booleano: se ignora");
+  {
+    const char* j = "{\"a\":{\"toma\":false},\"toma\":false}";
+    bool b = true;
+    VERIFICAR(valorBoolJson(j, strlen(j), "toma", &b) && !b, "valorBoolJson: el del primer nivel");
+    VERIFICAR(!valorBoolJson(j, strlen(j), "otra", &b), "valorBoolJson: clave que no está");
+  }
+  Vinculacion t;
+  Comando sinToma, conToma;
+  comando("{\"accion\":\"vinculado\",\"cama\":\"MED-B-01\",\"iniciales\":\"R.M.\",\"toma\":false}", &sinToma);
+  comando("{\"accion\":\"vinculado\",\"cama\":\"MED-B-01\",\"iniciales\":\"R.M.\",\"toma\":true}", &conToma);
+  t.alConectar(0);
+  t.aplicar(qr, 1000);
+  t.aplicar(empareja, 2000);
+  e = t.aplicar(sinToma, 3000);
+  VERIFICAR(t.estado() == EstadoVinculo::Vinculado && !t.tomaActiva() && !t.puedePublicar() && !t.aceptaLecturas() &&
+                e.descartarBufer && e.cambioEstado && !t.debeSolicitarQr(60000, 0, true),
+            "vinculado sin toma: ni guarda ni publica ni pide QR");
+  e = t.aplicar(sinToma, 4000);
+  VERIFICAR(!e.cambioEstado, "el mismo vinculado sin toma no redibuja");
+  e = t.aplicar(conToma, 60000);
+  VERIFICAR(t.tomaActiva() && t.puedePublicar() && t.aceptaLecturas() && e.cambioEstado && !e.descartarBufer,
+            "la enfermera inicia la toma: guarda y publica");
+  e = t.aplicar(desv, 90000);
+  VERIFICAR(!t.tomaActiva() && !t.aceptaLecturas(), "desvinculado: la toma termina");
+  Vinculacion reinicio;  // se reinicia sin toma: lo guardado antes del retenido se descarta
+  reinicio.alConectar(0);
+  VERIFICAR(reinicio.aceptaLecturas(), "recién encendido guarda por si sigue vinculado");
+  e = reinicio.aplicar(sinToma, 500);
+  VERIFICAR(e.descartarBufer && !reinicio.aceptaLecturas() && !reinicio.puedePublicar(), "reinicio sin toma: descarta");
+  VERIFICAR(strcmp(kSolicitudQrBoton, "{\"accion\":\"solicitar-qr\",\"motivo\":\"boton\"}") == 0 &&
+                strcmp(kSolicitudQr, "{\"accion\":\"solicitar-qr\"}") == 0,
+            "solicitar-qr: con el botón lleva el motivo");
+
   // El escaneo vence sin "vinculado": la pantalla vuelve a un QR (antes quedaba en "Emparejando")
   Vinculacion w;
   Comando emp5;

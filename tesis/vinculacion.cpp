@@ -7,6 +7,7 @@
 #include "qrcodegen.h"
 
 const char kSolicitudQr[] = "{\"accion\":\"solicitar-qr\"}";
+const char kSolicitudQrBoton[] = "{\"accion\":\"solicitar-qr\",\"motivo\":\"boton\"}";
 
 namespace {
 
@@ -151,6 +152,34 @@ bool valorTextoJson(const char* json, size_t largo, const char* clave, char* sal
   }
 }
 
+bool valorBoolJson(const char* json, size_t largo, const char* clave, bool* salida) {
+  if (!json || !salida) return false;
+  Lector l{json, json + largo};
+  if (!l.es('{')) return false;
+  if (l.es('}')) return false;
+  for (;;) {
+    char nombre[24];
+    bool cabe = true;
+    if (!l.texto(nombre, sizeof nombre, &cabe) || !l.es(':')) return false;
+    l.espacios();
+    if (cabe && strcmp(nombre, clave) == 0) {
+      const size_t queda = (size_t)(l.fin - l.p);
+      if (queda >= 4 && strncmp(l.p, "true", 4) == 0) {
+        *salida = true;
+        return true;
+      }
+      if (queda >= 5 && strncmp(l.p, "false", 5) == 0) {
+        *salida = false;
+        return true;
+      }
+      return false;  // la clave está pero no es un booleano
+    }
+    if (!l.saltarValor()) return false;
+    if (l.es(',')) continue;
+    return false;
+  }
+}
+
 int64_t interpretarIso8601(const char* t) {
   if (!t) return 0;
   int anio, mes, dia, hora, minuto, segundo, consumidos = 0;
@@ -222,6 +251,8 @@ bool interpretarComando(const char* json, size_t largo, Comando* c) {
     char texto[48];
     if (valorTextoJson(json, largo, "cama", texto, sizeof texto)) aAscii(texto, c->cama, sizeof c->cama);
     if (valorTextoJson(json, largo, "iniciales", texto, sizeof texto)) aAscii(texto, c->iniciales, sizeof c->iniciales);
+    bool toma;
+    if (valorBoolJson(json, largo, "toma", &toma)) c->toma = toma;
     c->accion = AccionComando::Vinculado;
   } else if (strcmp(accion, "desvinculado") == 0) {
     c->accion = AccionComando::Desvinculado;
@@ -263,6 +294,7 @@ EfectoComando Vinculacion::aplicar(const Comando& c, uint32_t ms) {
       qr_[sizeof qr_ - 1] = 0;
       expiraMs_ = c.expiraMs;
       emparejandoExpiraMs_ = 0;
+      toma_ = false;
       cambiar(EstadoVinculo::EsperandoQr, ms, &efecto);
       efecto.cambioEstado = true;  // otro QR: hay que redibujar aunque el estado sea el mismo
       break;
@@ -270,6 +302,7 @@ EfectoComando Vinculacion::aplicar(const Comando& c, uint32_t ms) {
       qr_[0] = 0;  // el QR nuevo llega enseguida (o se pide)
       expiraMs_ = emparejandoExpiraMs_ = 0;
       cama_[0] = iniciales_[0] = 0;
+      toma_ = false;
       cambiar(EstadoVinculo::EsperandoQr, ms, &efecto);
       break;
     case AccionComando::Emparejando:
@@ -285,7 +318,15 @@ EfectoComando Vinculacion::aplicar(const Comando& c, uint32_t ms) {
       iniciales_[sizeof iniciales_ - 1] = 0;
       qr_[0] = 0;
       expiraMs_ = emparejandoExpiraMs_ = 0;
-      cambiar(EstadoVinculo::Vinculado, ms, &efecto);
+      {
+        // Empezó (o se detuvo) la toma sin cambiar de estado: hay que redibujar
+        const bool cambioToma = estado_ == EstadoVinculo::Vinculado && toma_ != c.toma;
+        toma_ = c.toma;
+        cambiar(EstadoVinculo::Vinculado, ms, &efecto);
+        if (cambioToma) efecto.cambioEstado = true;
+      }
+      // Sin toma, lo guardado (por ejemplo, al encender antes de saber nada) no es de este paciente colocado
+      if (!toma_) efecto.descartarBufer = true;
       break;
     case AccionComando::RepetirMedicion:
       snprintf(aviso_, sizeof aviso_, "Repita: %s", c.variable[0] ? c.variable : "medicion");

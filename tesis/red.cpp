@@ -425,7 +425,8 @@ void atenderComandos(uint32_t ahora) {
         Serial.printf("[cmd] QR nuevo para vincular (%s)\n", cmd.qr);
         break;
       case AccionComando::Vinculado:  // solo cama e iniciales: nunca llega el nombre
-        Serial.printf("[cmd] vinculado: cama %s, %s\n", cmd.cama, cmd.iniciales);
+        Serial.printf("[cmd] vinculado: cama %s, %s (%s)\n", cmd.cama, cmd.iniciales,
+                      cmd.toma ? "toma iniciada: se envian los signos" : "esperando que la enfermera inicie la toma");
         break;
       case AccionComando::RepetirMedicion:
         Serial.printf("[cmd] repetir la medicion de %s\n", cmd.variable);
@@ -442,7 +443,8 @@ void atenderComandos(uint32_t ahora) {
 
   const bool boton = pedirQr.exchange(false);
   if (mqttConectado && vinculo.debeSolicitarQr(ahora, estado.horaSincronizada ? ahoraEpochMs() : 0, boton)) {
-    const int msg = esp_mqtt_client_publish(cliente, TOPICO_SOLICITUDES, kSolicitudQr, 0, 1, 0);
+    // Con el botón, el backend cancela un emparejamiento colgado (la app se cerró o se volvió atrás)
+    const int msg = esp_mqtt_client_publish(cliente, TOPICO_SOLICITUDES, boton ? kSolicitudQrBoton : kSolicitudQr, 0, 1, 0);
     Serial.printf("[cmd] %s un QR nuevo al backend%s\n", msg > 0 ? "se pide" : "no se pudo pedir",
                   boton ? " (boton)" : "");
   }
@@ -453,6 +455,7 @@ void atenderComandos(uint32_t ahora) {
   estado.emparejandoExpiraMs = vinculo.emparejandoExpiraMs();
   strlcpy(estado.cama, vinculo.cama(), sizeof estado.cama);
   strlcpy(estado.iniciales, vinculo.iniciales(), sizeof estado.iniciales);
+  estado.tomaActiva = vinculo.tomaActiva();
   strlcpy(estado.avisoComando, vinculo.aviso(), sizeof estado.avisoComando);
   estado.avisoComandoMs = vinculo.avisoMs();
 }

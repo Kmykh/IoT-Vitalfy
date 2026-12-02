@@ -471,6 +471,17 @@ uint32_t msCambioVinculo = 0;
 
 void seguirVinculo(uint32_t ahora, const EstadoRed& red) {
   static EstadoVinculo anterior = EstadoVinculo::Desconocido;
+  static bool tomaAnterior = false;
+  // La enfermera inició la toma (ya vinculado): 5 s de "Toma iniciada" y después los signos
+  const bool empiezaToma = red.vinculo == EstadoVinculo::Vinculado && anterior == EstadoVinculo::Vinculado &&
+                           red.tomaActiva && !tomaAnterior;
+  tomaAnterior = red.tomaActiva;
+  if (empiezaToma) {
+    hayCambioVinculo = true;
+    pantallaCambioVinculo = PantallaVinculo::TomaIniciada;
+    msCambioVinculo = ahora;
+    return;
+  }
   if (red.vinculo == anterior) return;
   const bool vinculo = red.vinculo == EstadoVinculo::Vinculado &&
                        (anterior == EstadoVinculo::EsperandoQr || anterior == EstadoVinculo::Emparejando);
@@ -492,6 +503,7 @@ bool mostrandoCambioVinculo(uint32_t ahora) {
 bool mostrarVinculacion(uint32_t ahora, const EstadoRed& red) {
   if (mostrandoCambioVinculo(ahora)) return true;
   if (red.vinculo == EstadoVinculo::EsperandoQr || red.vinculo == EstadoVinculo::Emparejando) return true;
+  if (red.vinculo == EstadoVinculo::Vinculado && !red.tomaActiva) return true;  // espera que inicien la toma
   return red.vinculo == EstadoVinculo::Desconocido && !sesion.monitoreando();
 }
 
@@ -505,6 +517,8 @@ VistaVinculacion vistaVinculacion(uint32_t ahora, const EstadoRed& red) {
   v.red = v.avisoRed ? red.aviso : red.ssid;
   v.cama = red.cama;
   v.iniciales = red.iniciales;
+  v.dedo = ppg.hayDedo();
+  v.electrodos = ecg.resultado().electrodos;
   v.bateria = (int8_t)bateria.porcentaje();
   v.estadoBateria = bateria.estado();
   v.horaValida = horaLocal(red, &v.hora, &v.minuto);
@@ -519,6 +533,8 @@ VistaVinculacion vistaVinculacion(uint32_t ahora, const EstadoRed& red) {
   }
   if (mostrandoCambioVinculo(ahora))
     v.pantalla = pantallaCambioVinculo;
+  else if (red.vinculo == EstadoVinculo::Vinculado && !red.tomaActiva)
+    v.pantalla = PantallaVinculo::EsperandoToma;
   else if (red.vinculo == EstadoVinculo::Emparejando)
     v.pantalla = PantallaVinculo::Emparejando;
   else if (red.vinculo == EstadoVinculo::Desconocido)
@@ -801,7 +817,7 @@ void atenderSerial(uint32_t ahora) {
     snprintf(bat, sizeof bat, "Bateria %d%% %.2f V (pin %d mV)", bateria.porcentaje(), bateria.voltios(), bateriaMvPin());
   else
     snprintf(bat, sizeof bat, "Bateria -- (pin %d mV)", bateriaMvPin());
-  const char* vinculo = red.vinculo == EstadoVinculo::Vinculado     ? "vinculado"
+  const char* vinculo = red.vinculo == EstadoVinculo::Vinculado     ? (red.tomaActiva ? "vinculado" : "vinculado, sin toma")
                         : red.vinculo == EstadoVinculo::EsperandoQr ? "esperando QR"
                         : red.vinculo == EstadoVinculo::Emparejando ? "emparejando"
                                                                     : "sin datos";

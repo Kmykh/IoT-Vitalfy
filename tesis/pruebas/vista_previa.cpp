@@ -109,6 +109,21 @@ int main() {
   guardar(principal, "00e_vinculado");
   dibujarPasosVinculo(ecg, vq);
   guardar(ecg, "00e_vinculado_oled_ecg");
+  // Firmware 2.6: vinculado por QR, espera a que la enfermera inicie la toma (alterna contacto y qué hacer)
+  vq.pantalla = PantallaVinculo::EsperandoToma;
+  vq.msPantalla = 1000;
+  vq.ms = 1000;
+  vq.dedo = true;
+  vq.electrodos = false;
+  dibujarVinculacion(principal, vq);
+  guardar(principal, "00e2_esperando_toma_contacto");
+  vq.ms = 3000;
+  dibujarVinculacion(principal, vq);
+  guardar(principal, "00e3_esperando_toma");
+  vq.pantalla = PantallaVinculo::TomaIniciada;
+  vq.ms = 1000;
+  dibujarVinculacion(principal, vq);
+  guardar(principal, "00e4_toma_iniciada");
   vq.pantalla = PantallaVinculo::Desvinculado;
   dibujarVinculacion(principal, vq);
   guardar(principal, "00f_desvinculado");

@@ -46,6 +46,7 @@ struct EstadoRed {
   int64_t emparejandoExpiraMs = 0;  // hasta cuándo puede confirmar la app (UTC en ms; 0 = sin dato)
   char cama[24] = "";
   char iniciales[12] = "";
+  bool tomaActiva = false;       // vinculado y la enfermera ya inició la toma (se envía telemetría)
   char avisoComando[64] = "";    // "Repita: presion" (repetir-medicion)
   uint32_t avisoComandoMs = 0;   // millis() en que llegó
 };
@@ -57,7 +58,7 @@ void redPedirQr();                  // el botón: pide un QR nuevo (esperando el
 void redPausar();                   // la configuración por la app (config_wifi.h) toma el Wi-Fi
 bool redPausada();                  // la tarea de red ya soltó el Wi-Fi y el MQTT
 
-// Las lecturas nuevas se guardan solo vinculado a un paciente o mientras no se sabe (recién encendido)
+// Las lecturas nuevas se guardan solo con la toma iniciada o mientras no se sabe (recién encendido)
 inline bool redAceptaLecturas(const EstadoRed& r) {
-  return r.vinculo == EstadoVinculo::Vinculado || r.vinculo == EstadoVinculo::Desconocido;
+  return (r.vinculo == EstadoVinculo::Vinculado && r.tomaActiva) || r.vinculo == EstadoVinculo::Desconocido;
 }
