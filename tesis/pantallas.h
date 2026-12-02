@@ -101,7 +101,10 @@ void dibujarPrincipal(Adafruit_GFX& g, const VistaPrincipal& v);
 // en un cuadro claro de 64x64 con esquinas redondeadas (su margen de silencio), con los tres patrones
 // de posición redondeados, y a 4 px del borde de arriba: así la franja sin píxeles de las OLED bicolor
 // (entre las filas 15 y 16) no corta esos patrones.
-enum class PantallaVinculo : uint8_t { Qr, Solicitando, Vencido, Emparejando, Vinculado, Desvinculado };
+// Vinculado por QR, el wearable espera a que la enfermera confirme en la app que está colocado
+// (EsperandoToma: muestra si ya hay dedo y electrodos) y no envía nada hasta entonces; al iniciar la toma,
+// 5 s de TomaIniciada.
+enum class PantallaVinculo : uint8_t { Qr, Solicitando, Vencido, Emparejando, Vinculado, Desvinculado, EsperandoToma, TomaIniciada };
 struct VistaVinculacion {
   PantallaVinculo pantalla = PantallaVinculo::Solicitando;
   const char* qr = "";
@@ -115,8 +118,10 @@ struct VistaVinculacion {
   EstadoBateria estadoBateria = EstadoBateria::SinMedicion;
   bool horaValida = false;     // la misma barra de estado que con el paciente
   uint8_t hora = 0, minuto = 0;
-  const char* cama = "";       // al vincular (pantalla Vinculado)
+  const char* cama = "";       // al vincular (pantallas Vinculado y EsperandoToma)
   const char* iniciales = "";
+  bool dedo = false;           // EsperandoToma: el MAX30102 detecta un dedo
+  bool electrodos = false;     // EsperandoToma: el AD8232 tiene los electrodos puestos
   uint32_t ms = 0;
   uint32_t msPantalla = 0;     // desde que apareció esta pantalla: animación de entrada (el QR se arma)
 };
