@@ -10,6 +10,10 @@
 //   está instalado, inicia con los electrodos o con la sonda en la piel.
 // · Monitoreando: cada sensor se usa y se envía desde que se conecta (electrodos o sonda pueden
 //   ponerse después). Retirar el dedo un momento no corta la sesión.
+// · Sin contacto (firmware 2.7): monitoreando, pero sin dedo, electrodos ni sonda en la piel desde
+//   hace graciaContactoMs (2 s). El wearable se soltó del paciente: no se muestra ni se envía ningún
+//   signo (tampoco la FR del MPU, que no sabe si está puesto) y la OLED dice qué colocar. Los 2 s
+//   evitan que un dedo que se reacomoda haga parpadear la pantalla.
 // C++ puro: se prueba en el computador (pruebas/).
 #pragma once
 
@@ -27,6 +31,7 @@ struct SenalesPaciente {
 struct ParametrosSesion {
   uint32_t inicioMs = 1000;   // el dedo debe sostenerse este tiempo para iniciar
   uint32_t finMs = 60000;     // sin ninguna señal del paciente este tiempo, la sesión termina
+  uint32_t graciaContactoMs = 2000;  // sin ninguna señal este tiempo, el wearable está suelto
 };
 
 class SesionPaciente {
@@ -38,6 +43,8 @@ class SesionPaciente {
 
   EstadoSesion estado() const { return estado_; }
   bool monitoreando() const { return estado_ == EstadoSesion::Monitoreando; }
+  // Monitoreando, pero ningún sensor toca al paciente desde hace graciaContactoMs: se soltó.
+  bool sinContacto(uint32_t ms) const { return monitoreando() && ms - ultimaSenal_ >= p_.graciaContactoMs; }
 
  private:
   ParametrosSesion p_;

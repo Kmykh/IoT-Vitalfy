@@ -86,6 +86,7 @@ struct VistaPrincipal {
 
   // Sesión: sin paciente se muestra qué falta conectar (ver sesion.h)
   bool sesionActiva = false;
+  bool sinContacto = false;  // en sesión, pero sin dedo, electrodos ni sonda en la piel (2 s): se soltó
 
   // Pantalla de espera
   const char* codigo = "";   // código del dispositivo

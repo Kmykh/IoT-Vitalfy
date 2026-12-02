@@ -731,10 +731,13 @@ void pantallaEspera(Adafruit_GFX& g, const VistaPrincipal& v) {
   }
 }
 
-// Sin sesión: qué sensor ya está en el paciente (✓), cuál falta colocar (○) y cuál no está instalado (✗)
+// Sin sesión: qué sensor ya está en el paciente (✓), cuál falta colocar (○) y cuál no está instalado (✗).
+// En sesión y suelto del paciente, lo mismo con "Sin contacto" y un aviso que parpadea: ningún número.
 void pantallaConexion(Adafruit_GFX& g, const VistaPrincipal& v) {
   char contexto[22];
-  if (v.avisoRed)  // sin servidor no hay vinculación: se dice qué pasa con la red
+  if (v.sesionActiva && v.sinContacto)
+    snprintf(contexto, sizeof contexto, "Sin contacto");
+  else if (v.avisoRed)  // sin servidor no hay vinculación: se dice qué pasa con la red
     snprintf(contexto, sizeof contexto, "%s", v.red);
   else if (v.broker != 2)
     snprintf(contexto, sizeof contexto, "%s", v.wifiBarras < 0 ? "Sin Wi-Fi: buscando" : "Sin servidor");
@@ -754,7 +757,9 @@ void pantallaConexion(Adafruit_GFX& g, const VistaPrincipal& v) {
   filaChequeo(g, 0, 39, "Temp", temp,
               temp == Chequeo::NoInstalado ? "no instalado" : (temp == Chequeo::Pendiente ? "coloque sonda" : "OK"), 127,
               v.ms);
-  if (dedo)
+  if (v.sesionActiva && v.sinContacto)
+    pie(g, "Coloque el sensor", true, v.ms);
+  else if (dedo)
     pie(g, "Iniciando monitoreo");
   else
     pie(g, v.sensorPpg ? "Inicia con el dedo" : "Inicia: ECG o temp.");
@@ -806,7 +811,8 @@ void dibujarPrincipal(Adafruit_GFX& g, const VistaPrincipal& v) {
   // Con el paciente, la principal es solo del paciente: el estado del equipo (Wi-Fi, servidor, batería y
   // hora) va en la OLED de 128x32. Arriba, a quién está puesto el wearable.
   contextoArriba(g, v);
-  if (!v.sesionActiva) {  // sin paciente: lista de qué falta conectar
+  // Sin paciente, o suelto de él: lista de qué falta conectar, sin ningún número (no serían del paciente)
+  if (!v.sesionActiva || v.sinContacto) {
     pantallaConexion(g, v);
     return;
   }
