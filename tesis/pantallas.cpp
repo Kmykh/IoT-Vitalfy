@@ -980,8 +980,10 @@ void estadoEquipo(Adafruit_GFX& g, const EstadoEquipo& e) {
   // Batería
   const bool critica = e.estadoBateria == EstadoBateria::Critica;
   pilaChica(g, 20, 1, e.bateria, critica, e.ms);
-  if (e.bateria < 0)
-    snprintf(t, sizeof t, "sin medir");
+  if (e.bateria < 0)  // por qué no hay porcentaje, para quien arma el wearable
+    snprintf(t, sizeof t, "%s", e.estadoBateria == EstadoBateria::SinDivisor       ? "sin divisor"
+                                : e.estadoBateria == EstadoBateria::RevisarDivisor ? "revise divisor"
+                                                                                   : "midiendo");
   else
     snprintf(t, sizeof t, "%d%%%s", e.bateria, critica ? " cargue!" : (e.estadoBateria == EstadoBateria::Baja ? " baja" : ""));
   texto(g, 38, 1, t);
