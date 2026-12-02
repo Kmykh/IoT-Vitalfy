@@ -3,7 +3,12 @@
 // El DS18B20 mide la superficie donde está apoyado: al aire marca el ambiente (~24 °C), en la mano
 // ~32 °C y en la axila, tras unos minutos, ~36–37 °C. Para no enviar al backend un número que no es
 // del paciente:
-//   1. Contacto: por debajo de minimoContacto la sonda no está sobre la piel y no se informa.
+//   1. Contacto: por debajo de minimoContacto la sonda no está sobre la piel y no se informa. Además,
+//      si la lectura cae caidaRetiro (0,5 °C) bajo su máximo de los últimos 30 s, la sonda se separó de
+//      la piel (se está enfriando): se deja de informar al instante, sin esperar a que llegue a 32 °C
+//      (antes, un valor predicho se seguía informando mientras la sonda se enfriaba). La temperatura de
+//      una persona no baja tan rápido. Vuelve a medir desde cero cuando la lectura sube subidaRecontacto
+//      sobre lo más bajo que llegó (otra vez sobre la piel).
 //   2. Predicción (como los termómetros clínicos electrónicos): la sonda se calienta siguiendo una
 //      exponencial T(t) = T∞ − B·e^(−t/τ). Con todas las lecturas desde que tocó la piel se ajusta
 //      esa curva por mínimos cuadrados (para cada τ de una grilla de 10 a 300 s, T∞ y B salen de una
@@ -22,6 +27,9 @@ enum class RangoTemperatura : uint8_t { Hipotermia, Baja, Normal, Fiebre, Fiebre
 
 struct ParametrosTemperatura {
   float minimoContacto = 32.0f;  // °C: por debajo, la sonda está al aire
+  float caidaRetiro = 0.5f;      // °C bajo el máximo reciente: la sonda se separó de la piel
+  uint32_t ventanaRetiroMs = 30000;  // ese máximo es el de este tiempo
+  float subidaRecontacto = 0.2f;     // °C sobre el mínimo tras separarse: volvió a la piel
   float correccion = 0.0f;       // °C que se suman a la lectura (calibración del sitio)
   uint32_t ventanaMs = 60000;    // confirmación: la medición debe mantenerse estable este tiempo
   float variacionMax = 0.2f;     // °C de variación máxima dentro de esa ventana
@@ -68,6 +76,8 @@ class EvaluadorTemperatura {
   Muestra hist_[kMuestras] = {};
   int n_ = 0, pos_ = 0;
   uint32_t inicioContacto_ = 0, ultimaConfirmacion_ = 0;
+  bool retirada_ = false;  // se separó de la piel (se enfría) aunque siga por encima de minimoContacto
+  float minimoRetiro_ = 0;
   float predicciones_[kPredicciones] = {};
   uint32_t msPredicciones_[kPredicciones] = {};
   int nPred_ = 0, posPred_ = 0;

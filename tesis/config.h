@@ -7,7 +7,7 @@
 // Las claves (redes Wi-Fi y MQTT) van aparte, en secretos.h, que no se versiona.
 #pragma once
 
-#define FIRMWARE_VERSION "2.6.0"
+#define FIRMWARE_VERSION "2.7.0"
 
 // ============================ Dispositivo ============================
 // Código único con el que el administrador registró el wearable en Vitalify (POST /api/v1/dispositivos,

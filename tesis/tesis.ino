@@ -346,13 +346,17 @@ void emitirTelemetria(uint32_t ahora) {
   Lectura l;
   l.monoUs = esp_timer_get_time();
   if (l.monoUs - ultimaMedicionUs < 1000) l.monoUs = ultimaMedicionUs + 1000;  // nunca dos con el mismo ts
-  bool delEcg;
-  const int fc = fcActual(&delEcg);
-  if (fc > 0) l.fc = (int16_t)fc;
-  if (ppg.resultado().spo2 > 0) l.spo2 = (int16_t)ppg.resultado().spo2;
-  if (frFusionada > 0) l.fr = (int16_t)frFusionada;  // MPU y pulso fusionados (fr_cardiaca.h)
-  // Solo una temperatura del cuerpo: con la sonda sobre la piel y ya estable
-  if (temperatura.estado() == EstadoTemperatura::Estable) l.tempDecimas = (int16_t)lroundf(temperatura.valor() * 10.0f);
+  // Suelto del paciente (sin dedo, electrodos ni sonda en la piel desde hace 2 s): ningún signo, porque
+  // no sería suyo. Una caída sí se envía: puede ser justo lo que soltó el wearable.
+  if (!sesion.sinContacto(ahora)) {
+    bool delEcg;
+    const int fc = fcActual(&delEcg);
+    if (fc > 0) l.fc = (int16_t)fc;
+    if (ppg.resultado().spo2 > 0) l.spo2 = (int16_t)ppg.resultado().spo2;
+    if (frFusionada > 0) l.fr = (int16_t)frFusionada;  // MPU y pulso fusionados (fr_cardiaca.h)
+    // Solo una temperatura del cuerpo: con la sonda sobre la piel y ya estable
+    if (temperatura.estado() == EstadoTemperatura::Estable) l.tempDecimas = (int16_t)lroundf(temperatura.valor() * 10.0f);
+  }
   l.caida = caidaPorEnviar;
   l.bateria = (int8_t)bateria.porcentaje();  // -1 sin divisor: no se envía
   caidaPorEnviar = false;
@@ -433,10 +437,11 @@ VistaPrincipal vistaPrincipal(uint32_t ahora, const EstadoRed& red) {
   v.ecgInstalado = ecgModuloPresente();
   v.electrodos = ecg.resultado().electrodos;
   v.sesionActiva = sesion.monitoreando();
+  v.sinContacto = sesion.sinContacto(ahora);
   v.acelerometro = acelOk;
   v.movimiento = caidas.actividad() == Actividad::Movimiento;
   v.alertaCaida = msCaida != 0 && ahora - msCaida < 30000;
-  v.fr = frFusionada;
+  v.fr = v.sinContacto ? -1 : frFusionada;  // el MPU no sabe si está puesto: sin otro contacto, no hay FR
   v.estadoFr = respiracion.estado();
   v.fuenteFr = fuenteFr;
   v.cama = red.cama;
@@ -827,7 +832,7 @@ void atenderSerial(uint32_t ahora) {
                                                               : "--";
   Serial.printf("%s (%s) | FC %d (%s) | SpO2 %d | %s | dedo %s IR %lu PI %.2f%% | T %s | %s | ECG %s | Wi-Fi %s %d dBm | "
                 "MQTT %s | pendientes %u, enviadas %lu | %s\n",
-                sesion.monitoreando() ? "MONITOREO" : "ESPERA", vinculo, fc, delEcg ? "ECG" : "PPG", p.spo2, fr,
+                !sesion.monitoreando() ? "ESPERA" : (sesion.sinContacto(millis()) ? "SIN CONTACTO" : "MONITOREO"), vinculo, fc, delEcg ? "ECG" : "PPG", p.spo2, fr,
                 ppg.hayDedo() ? "SI" : "NO", (unsigned long)ppg.ultimoIr(), p.perfusion, temp, caidas.actividad() == Actividad::Movimiento ? "movimiento" : "reposo",
                 !ecgModuloPresente()          ? "sin modulo AD8232"
                 : !ecg.resultado().electrodos ? "sin electrodos"

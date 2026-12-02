@@ -579,8 +579,63 @@ static void pruebasTemperatura() {
     VERIFICAR(e.estado() == EstadoTemperatura::Estable && fabsf(e.valor() - 36.5f) <= 0.1f, "plana: %.1f", e.valor());
     e.agregar(25.0f, m);  // se retira
     VERIFICAR(e.estado() == EstadoTemperatura::SinContacto, "no detectó que se retiró la sonda");
+    VERIFICAR(e.valor() < 30.0f, "sin contacto: el valor es el del aire, no el del paciente");
     e.sinSonda();
     VERIFICAR(e.estado() == EstadoTemperatura::SinSonda, "sinSonda()");
+  }
+
+  // Firmware 2.7: la sonda se separa de la piel y se enfría despacio (tarda en bajar de 32 °C). Antes, un
+  // valor predicho se seguía informando todo ese tiempo; ahora se deja de informar apenas se enfría.
+  for (bool calentando : {true, false}) {
+    EvaluadorTemperatura e;
+    Aleatorio rnd(11);
+    uint32_t m = 0;
+    float real = 24.5f;
+    // Hasta "Estable": con la curva de la axila o con la sonda que ya estaba caliente
+    for (; m < 400000 && e.estado() != EstadoTemperatura::Estable; m += 1800) {
+      real = calentando ? 36.7f - 12.2f * expf(-(float)m / 1000.0f / 60.0f) : 36.7f;
+      e.agregar(real + 0.02f * (float)rnd.normal(), m);
+    }
+    const bool predicha = e.predicha();
+    VERIFICAR(e.estado() == EstadoTemperatura::Estable, "no llegó a estable (%s)", calentando ? "calentando" : "caliente");
+    // Se suelta: se enfría hacia el aire con tau de 40 s
+    const uint32_t suelta = m;
+    const float desde = real;
+    uint32_t informadaHasta = 0;
+    for (; m < suelta + 120000; m += 1800) {
+      e.agregar(24.5f + (desde - 24.5f) * expf(-(float)(m - suelta) / 1000.0f / 40.0f) + 0.02f * (float)rnd.normal(), m);
+      if (e.estado() == EstadoTemperatura::Estable || e.estado() == EstadoTemperatura::Estabilizando) informadaHasta = m;
+    }
+    printf("  sonda suelta (%s): deja de informarse a los %.1f s\n", predicha ? "predicha" : "confirmada",
+           (informadaHasta - suelta) / 1000.0f);
+    VERIFICAR(informadaHasta - suelta <= 6000, "siguió informando %u ms después de soltarse (%s)",
+              (unsigned)(informadaHasta - suelta), predicha ? "predicha" : "confirmada");
+    // Se vuelve a colocar: mide desde cero y vuelve a dar un resultado
+    const uint32_t otraVez = m;
+    const float fria = e.valor();
+    bool volvio = false;
+    for (; m < otraVez + 400000; m += 1800) {
+      e.agregar(36.7f - (36.7f - fria) * expf(-(float)(m - otraVez) / 1000.0f / 60.0f) + 0.02f * (float)rnd.normal(), m);
+      if (e.estado() == EstadoTemperatura::Estable) {
+        volvio = true;
+        break;
+      }
+    }
+    // La precisión de la predicción ya la prueban las sondas simuladas de arriba (con la mediana de 3)
+    VERIFICAR(volvio && fabsf(e.valor() - 36.7f) <= 0.4f, "al volver a colocarla no midió (%.1f)", e.valor());
+  }
+  {
+    // Una fiebre que baja (0,4 °C en 10 min) no es una sonda suelta
+    EvaluadorTemperatura e;
+    Aleatorio rnd(12);
+    uint32_t m = 0;
+    for (; m < 120000; m += 1800) e.agregar(38.6f + 0.02f * (float)rnd.normal(), m);
+    bool suelta = false;
+    for (uint32_t i = 0; i < 600000; i += 1800, m += 1800) {
+      e.agregar(38.6f - 0.4f * (float)i / 600000.0f + 0.02f * (float)rnd.normal(), m);
+      suelta |= e.estado() == EstadoTemperatura::SinContacto;
+    }
+    VERIFICAR(!suelta && e.estado() == EstadoTemperatura::Estable, "una fiebre que baja se tomó como sonda suelta");
   }
 
   ParametrosTemperatura conCorreccion;  // calibrada contra un termómetro clínico
@@ -613,10 +668,18 @@ static void pruebasSesion() {
   VERIFICAR(!s.monitoreando() && !cambio, "inició con un toque de 0,5 s");
   for (int i = 0; i < 10; i++, ms += 100) cambio |= s.actualizar(dedo, ms);
   VERIFICAR(s.monitoreando() && cambio, "no inició con el dedo sostenido");
+  VERIFICAR(!s.sinContacto(ms), "con el dedo puesto, sin contacto");
+  s.actualizar(nada, ms += 100);  // reacomoda el dedo: 1,5 s sin señal no es "suelto"
+  for (int i = 0; i < 14; i++, ms += 100) s.actualizar(nada, ms);
+  VERIFICAR(!s.sinContacto(ms), "1,5 s sin dedo ya cuenta como suelto (parpadea)");
+  s.actualizar(dedo, ms += 100);
+  VERIFICAR(!s.sinContacto(ms), "volvió el dedo y sigue sin contacto");
   for (int i = 0; i < 300; i++, ms += 100) s.actualizar(nada, ms);  // retira todo 30 s
   VERIFICAR(s.monitoreando(), "cortó la sesión antes de 60 s");
+  VERIFICAR(s.sinContacto(ms), "30 s sin dedo, electrodos ni sonda: no detectó que se soltó");
   for (int i = 0; i < 300; i++, ms += 100) s.actualizar(soloEcg, ms);  // sigue con electrodos
   VERIFICAR(s.monitoreando(), "cortó la sesión con electrodos puestos");
+  VERIFICAR(!s.sinContacto(ms), "con los electrodos puestos no está suelto");
   for (int i = 0; i < 610; i++, ms += 100) s.actualizar(nada, ms);
   VERIFICAR(!s.monitoreando(), "no terminó tras 60 s sin paciente");
 
