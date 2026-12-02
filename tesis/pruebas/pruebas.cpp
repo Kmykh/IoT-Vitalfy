@@ -1023,16 +1023,40 @@ static void pruebasBateria() {
   for (int i = 0; i < 200; i++) m.agregarMvPin(1862);  // 3,724 V
   VERIFICAR(m.estado() == EstadoBateria::Baja, "3,72 V es baja: %d %%", m.porcentaje());
 
-  // Sin divisor: el pin al aire lee cerca de 0. Una lectura mala se ignora; tres seguidas, "sin medición"
+  // Sin divisor: el pin al aire lee cerca de 0. Una lectura mala se ignora; tres seguidas, "sin divisor"
   m.agregarMvPin(40);
   VERIFICAR(m.estado() == EstadoBateria::Baja, "una lectura en 0 borró la medición");
   m.agregarMvPin(30);
   m.agregarMvPin(0);
-  VERIFICAR(m.estado() == EstadoBateria::SinMedicion && m.porcentaje() == -1, "sin divisor no inventa un porcentaje");
+  VERIFICAR(m.estado() == EstadoBateria::SinDivisor && m.porcentaje() == -1, "sin divisor no inventa un porcentaje");
   MedidorBateria sinDivisor;
   for (int i = 0; i < 10; i++) sinDivisor.agregarMvPin(i * 37 % 500);
-  VERIFICAR(sinDivisor.porcentaje() == -1, "pin al aire: %d %%", sinDivisor.porcentaje());
-  VERIFICAR(!sinDivisor.agregarMvPin(-1) && sinDivisor.estado() == EstadoBateria::SinMedicion, "sin lectura todavía");
+  VERIFICAR(sinDivisor.porcentaje() == -1 && sinDivisor.estado() == EstadoBateria::SinDivisor, "pin al aire: %d %%",
+            sinDivisor.porcentaje());
+  MedidorBateria recien;
+  VERIFICAR(!recien.agregarMvPin(-1) && recien.estado() == EstadoBateria::SinMedicion, "sin lectura todavía");
+
+  // El pin lee algo, pero no una LiPo: el divisor en los 5 V del USB (2,5 V en el pin = 5,0 V) o con otras
+  // resistencias. No se inventa un porcentaje y se dice que hay que revisarlo, con lo que lee.
+  MedidorBateria enCincoVoltios;
+  for (int i = 0; i < 3; i++) enCincoVoltios.agregarMvPin(2510);
+  VERIFICAR(enCincoVoltios.estado() == EstadoBateria::RevisarDivisor && enCincoVoltios.porcentaje() == -1 &&
+                enCincoVoltios.mvPin() == 2510 && fabsf(enCincoVoltios.voltiosLeidos() - 5.02f) < 0.001f,
+            "divisor en 5 V: estado %d, %.2f V", (int)enCincoVoltios.estado(), enCincoVoltios.voltiosLeidos());
+  enCincoVoltios.agregarMvPin(1960);  // se corrige el divisor: vuelve a medir enseguida
+  VERIFICAR(enCincoVoltios.estado() == EstadoBateria::Normal && enCincoVoltios.porcentaje() > 0, "no volvió a medir");
+
+  // Chip sin calibración de fábrica: la lectura cruda (12 bits, 11 dB) con la recta de ESP-IDF y Vref 1100 mV
+  VERIFICAR(MedidorBateria::mvDesdeCrudo11db(0) == 142, "0 cuentas = 142 mV: %d", MedidorBateria::mvDesdeCrudo11db(0));
+  VERIFICAR(abs(MedidorBateria::mvDesdeCrudo11db(2048) - 1792) <= 1, "2048 cuentas: %d mV", MedidorBateria::mvDesdeCrudo11db(2048));
+  {
+    // 3,92 V de batería = 1960 mV en el pin ≈ 2257 cuentas: el porcentaje sale igual que con la calibración
+    MedidorBateria crudo;
+    crudo.agregarMvPin(MedidorBateria::mvDesdeCrudo11db(2257));
+    VERIFICAR(fabsf(crudo.voltios() - 3.92f) < 0.02f && crudo.estado() == EstadoBateria::Normal,
+              "con la lectura cruda: %.2f V", crudo.voltios());
+  }
+  VERIFICAR(MedidorBateria::mvDesdeCrudo11db(-1) == -1, "sin lectura cruda");
 
   // Carga: al conectar el cargador el voltaje sube y el porcentaje lo sigue
   MedidorBateria carga;

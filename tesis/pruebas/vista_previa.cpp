@@ -365,9 +365,30 @@ int main() {
   dibujarPrincipal(principal, v);
   guardar(principal, "09e_bateria_baja");
   v.bateria = -1;
-  v.estadoBateria = EstadoBateria::SinMedicion;
+  v.estadoBateria = EstadoBateria::SinDivisor;
   dibujarPrincipal(principal, v);
   guardar(principal, "09f_bateria_sin_divisor");
+
+  // Firmware 2.7.1: el estado del equipo (OLED de 128x32) dice por qué no hay porcentaje
+  {
+    VistaVinculacion e;
+    e.codigo = "VTLY-001";
+    e.wifiBarras = 3;
+    e.broker = 2;
+    e.red = "Hospital";
+    e.ms = 1000;
+    e.bateria = -1;
+    e.estadoBateria = EstadoBateria::SinDivisor;
+    dibujarPasosVinculo(ecg, e);
+    guardar(ecg, "09g_bateria_sin_divisor_oled_ecg");
+    e.estadoBateria = EstadoBateria::RevisarDivisor;
+    dibujarPasosVinculo(ecg, e);
+    guardar(ecg, "09h_bateria_revise_divisor_oled_ecg");
+    e.bateria = 76;
+    e.estadoBateria = EstadoBateria::Normal;
+    dibujarPasosVinculo(ecg, e);
+    guardar(ecg, "09i_bateria_normal_oled_ecg");
+  }
 
   // ECG: 6 s de señal sintética pasada por el mismo filtro del firmware
   ProcesadorEcg p;
