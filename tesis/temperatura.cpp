@@ -9,6 +9,7 @@ void EvaluadorTemperatura::sinSonda() {
   estado_ = EstadoTemperatura::SinSonda;
   n_ = pos_ = nPred_ = posPred_ = 0;
   predicha_ = false;
+  retirada_ = false;
 }
 
 // Ajuste por mínimos cuadrados de T(t) = T∞ − B·e^(−t/τ) a las lecturas en contacto (ver temperatura.h)
@@ -59,8 +60,39 @@ void EvaluadorTemperatura::agregar(float celsius, uint32_t ms) {
     valor_ = redondear(celsius + p_.correccion);
     n_ = pos_ = nPred_ = posPred_ = 0;
     predicha_ = false;
+    retirada_ = false;
     return;
   }
+
+  // Separada de la piel pero todavía tibia: sigue sin contacto mientras no vuelva a calentarse
+  if (retirada_) {
+    if (celsius < minimoRetiro_) minimoRetiro_ = celsius;
+    if (celsius < minimoRetiro_ + p_.subidaRecontacto) {
+      valor_ = redondear(celsius + p_.correccion);
+      return;
+    }
+    retirada_ = false;  // se calienta otra vez: está sobre la piel y la medición empieza de cero
+  }
+
+  // Se enfría rápido: se separó de la piel. Lo medido ya no es del paciente (y lo predicho tampoco).
+  if (estado_ == EstadoTemperatura::Estabilizando || estado_ == EstadoTemperatura::Estable) {
+    float maximo = celsius;
+    for (int i = 0; i < n_; i++) {
+      const Muestra& m = hist_[(pos_ - 1 - i + kMuestras) % kMuestras];
+      if (ms - m.ms > p_.ventanaRetiroMs) break;
+      if (m.c > maximo) maximo = m.c;
+    }
+    if (maximo - celsius >= p_.caidaRetiro) {
+      estado_ = EstadoTemperatura::SinContacto;
+      valor_ = redondear(celsius + p_.correccion);
+      n_ = pos_ = nPred_ = posPred_ = 0;
+      predicha_ = false;
+      retirada_ = true;
+      minimoRetiro_ = celsius;
+      return;
+    }
+  }
+
   if (estado_ == EstadoTemperatura::SinSonda || estado_ == EstadoTemperatura::SinContacto) inicioContacto_ = ms;
 
   hist_[pos_] = {ms, celsius};
